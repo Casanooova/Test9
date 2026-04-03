@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pocket Drive</title>
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; font-family:Arial; }
+body { background:#000; color:#fff; overflow:hidden; }
+
+/* SCREENS */
+.screen { display:none; position:absolute; inset:0; }
+.active { display:flex; flex-direction:column; }
+
+/* MENU */
+#menuScreen { justify-content:flex-end; }
+.menuBg {
+  position:absolute; inset:0;
+  width:100%; height:100%;
+  object-fit:cover;
+}
+.menuBar {
+  display:flex;
+  justify-content:center;
+  gap:8px;
+  padding:12px;
+}
+.menuBtn {
+  padding:10px 12px;
+  border-radius:12px;
+  border:none;
+  color:#fff;
+  font-weight:800;
+}
+
+/* TEAM */
+#teamScreen { padding:12px; }
+.playerBtn {
+  margin:6px;
+  padding:10px;
+  border-radius:12px;
+  background:#111;
+}
+
+/* CARD */
+.card {
+  background:#111;
+  padding:16px;
+  border-radius:16px;
+  text-align:center;
+}
+
+/* PACK RESULT */
+#cardPopup {
+  position:absolute;
+  inset:0;
+  background:rgba(0,0,0,.9);
+  display:none;
+  justify-content:center;
+  align-items:center;
+}
+
+/* AUCTION / PACK LIST */
+.listWrap {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  padding:10px;
+  overflow:auto;
+}
+
+/* BUTTONS */
+button {
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<!-- MENU -->
+<div id="menuScreen" class="screen active">
+  <img class="menuBg" src="bg.png">
+  <div class="menuBar">
+    <button class="menuBtn" onclick="goSeasons()">Seasons</button>
+    <button class="menuBtn" onclick="goTeam()">Team</button>
+    <button class="menuBtn" onclick="goPacks()">Packs</button>
+    <button class="menuBtn" onclick="goSettings()">Settings</button>
+  </div>
+</div>
+
+<!-- TEAM -->
+<div id="teamScreen" class="screen">
+  <button onclick="goMenu()">Back</button>
+  <h2>Team OVR: <span id="teamOVR">0</span></h2>
+  <div id="teamList"></div>
+  <h3>Bench</h3>
+  <div id="benchList"></div>
+</div>
+
+<!-- PACKS -->
+<div id="packScreen" class="screen">
+  <button onclick="goMenu()">Back</button>
+  <div class="listWrap" id="packList"></div>
+</div>
+
+<!-- CARD POPUP -->
+<div id="cardPopup">
+  <div class="card" id="cardContent"></div>
+</div>
+
+<!-- SEASONS -->
+<div id="seasonScreen" class="screen">
+  <button onclick="goMenu()">Back</button>
+  <h2 id="weekText"></h2>
+  <button onclick="startActualGame()">Play Game</button>
+  <div id="recordList"></div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settingsScreen" class="screen">
+  <button onclick="goMenu()">Back</button>
+  <h2>This game is perfect, what settings do you need to change?</h2>
+</div>
+
+<script>
+
+/* =========================
+   CORE DATA
+========================= */
+
+let coins = 100000;
+let team = {};
+let bench = [];
+let redeemedCodes = new Set();
+
+const rarityColors = {
+  common:"#777",
+  uncommon:"#4caf50",
+  rare:"#2196f3",
+  epic:"#9c27b0",
+  legendary:"#ff9800",
+  ultimate:"#ff0000"
+};
+
+/* =========================
+   SAVE SYSTEM
+========================= */
+
+function saveGame(){
+  localStorage.setItem("pd_save", JSON.stringify({
+    coins, team, bench
+  }));
+}
+
+function loadGame(){
+  const data = JSON.parse(localStorage.getItem("pd_save"));
+  if(!data) return;
+  coins = data.coins;
+  team = data.team;
+  bench = data.bench;
+}
+loadGame();
+
+/* =========================
+   NAVIGATION
+========================= */
+
+function setScreen(id){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function goMenu(){ setScreen("menuScreen"); }
+function goTeam(){ renderTeam(); setScreen("teamScreen"); }
+function goPacks(){ renderPacks(); setScreen("packScreen"); }
+function goSeasons(){ renderSeason(); setScreen("seasonScreen"); }
+function goSettings(){ setScreen("settingsScreen"); }
+
+/* =========================
+   PLAYER GENERATION
+========================= */
+
+function rand(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+
+function getRarity(ovr){
+  if(ovr>=99) return "ultimate";
+  if(ovr>=95) return "legendary";
+  if(ovr>=90) return "epic";
+  if(ovr>=80) return "rare";
+  if(ovr>=70) return "uncommon";
+  return "common";
+}
+
+function generatePlayer(){
+  let ovr = rand(60,95);
+
+  return {
+    name:"Player "+rand(1,999),
+    overall:ovr,
+    rarity:getRarity(ovr),
+    stats:{
+      Speed:rand(60,ovr),
+      Strength:rand(60,ovr),
+      Accuracy:rand(60,ovr)
+    }
+  };
+}
+
+/* =========================
+   TEAM
+========================= */
+
+function renderTeam(){
+  const list = document.getElementById("teamList");
+  const benchDiv = document.getElementById("benchList");
+
+  list.innerHTML="";
+  benchDiv.innerHTML="";
+
+  Object.values(team).forEach(p=>{
+    const el=document.createElement("div");
+    el.className="playerBtn";
+    el.innerText=`${p.name} (${p.overall})`;
+    list.appendChild(el);
+  });
+
+  bench.forEach((p,i)=>{
+    const el=document.createElement("div");
+    el.className="playerBtn";
+    el.innerText=`${p.name} (${p.overall})`;
+    el.onclick=()=>quickSell(i);
+    benchDiv.appendChild(el);
+  });
+
+  document.getElementById("teamOVR").innerText =
+    Math.round(Object.values(team).reduce((a,b)=>a+b.overall,0)/Object.keys(team).length||0);
+}
+
+/* =========================
+   QUICKSELL
+========================= */
+
+function quickSell(i){
+  if(!confirm("Quick sell this player?")) return;
+  const p=bench[i];
+  const value = Math.floor(p.overall*10/2);
+  coins+=value;
+  bench.splice(i,1);
+  renderTeam();
+  saveGame();
+}
+
+/* =========================
+   PACKS
+========================= */
+
+const packs = [
+  {name:"Starter Pack", cost:500},
+  {name:"Pro Pack", cost:1500},
+  {name:"Elite Pack", cost:5000}
+];
+
+function renderPacks(){
+  const wrap=document.getElementById("packList");
+  wrap.innerHTML="";
+
+  packs.forEach(p=>{
+    const btn=document.createElement("button");
+    btn.className="playerBtn";
+    btn.innerText=`${p.name} - ${p.cost}`;
+    btn.onclick=()=>openPack(p);
+    wrap.appendChild(btn);
+  });
+}
+
+function openPack(pack){
+  if(coins<pack.cost) return alert("Not enough coins");
+  coins-=pack.cost;
+
+  const player=generatePlayer();
+  bench.push(player);
+
+  showCard(player);
+  saveGame();
+}
+
+/* =========================
+   CARD POPUP
+========================= */
+
+function showCard(p){
+  const popup=document.getElementById("cardPopup");
+  const content=document.getElementById("cardContent");
+
+  content.innerHTML=`
+    <h2 style="color:${rarityColors[p.rarity]}">${p.name}</h2>
+    <p>OVR ${p.overall}</p>
+    <p>${p.rarity.toUpperCase()}</p>
+  `;
+
+  popup.style.display="flex";
+  popup.onclick=()=>popup.style.display="none";
+}
+
+/* =========================
+   SEASONS
+========================= */
+
+let week=1;
+let record={wins:0,losses:0};
+
+function renderSeason(){
+  document.getElementById("weekText").innerText=`Week ${week}`;
+  document.getElementById("recordList").innerText=`${record.wins}-${record.losses}`;
+}
+
+function startActualGame(){
+  const win=Math.random()>.5;
+  submitSeasonResult(win);
+}
+
+function submitSeasonResult(win){
+  if(win) record.wins++;
+  else record.losses++;
+
+  coins+=win?500:250;
+
+  week++;
+  renderSeason();
+  saveGame();
+}
+
+/* =========================
+   BACKGROUND FIX
+========================= */
+
+window.onload=()=>{
+  const bg=document.querySelector(".menuBg");
+  bg.onerror=()=>{ bg.src="bg.png.PNG"; };
+};
+
+</script>
+
+</body>
+</html>
